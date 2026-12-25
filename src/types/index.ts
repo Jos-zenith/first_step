@@ -1,30 +1,12 @@
-export type InvestmentExperience = "none" | "beginner";
+import type { FinancialProfile, Outcome } from "@/engine/types";
+import type { ProfileDraft } from "@/engine/validation";
 
 export interface UserPersona {
   id: string;
   code: string;
   name: string;
-  age: number;
-  monthlyIncome: number;
-  essentialExpenses: number;
-  liquidSavings: number;
-  investmentExperience: InvestmentExperience;
   summary: string;
-}
-
-export interface SnapshotDraft {
-  age: string;
-  monthlyIncome: string;
-  essentialExpenses: string;
-  liquidSavings: string;
-}
-
-export interface FinancialSnapshot {
-  age: number;
-  monthlyIncome: number;
-  essentialExpenses: number;
-  liquidSavings: number;
-  investmentExperience: InvestmentExperience | null;
+  profile: FinancialProfile;
 }
 
 export type GoalType =
@@ -96,59 +78,6 @@ export interface InvestmentOption {
   whatCouldGoWrong: string;
 }
 
-export type PlanPriority =
-  | "improve-cashflow"
-  | "buffer-first"
-  | "mixed"
-  | "explore-more";
-
-export type CoverageBand =
-  | "not-computable"
-  | "under-1"
-  | "one-to-three"
-  | "three-plus";
-
-export interface PlanAllocation {
-  id: "buffer" | "explore";
-  label: string;
-  amount: number;
-  shareOfSurplus: number;
-  note: string;
-}
-
-export type PlanCategoryId = "buffer" | "goal-reserve" | "exploration";
-
-export type BufferStanding = "weak" | "developing" | "comparatively-healthy" | "not-calculated";
-
-export interface PlanCategory {
-  id: PlanCategoryId;
-  label: string;
-  amount: number;
-  shareOfSurplus: number;
-  note: string;
-}
-
-export interface StarterPlan {
-  monthlySurplus: number;
-  illustrativeEmergencyTarget: number;
-  emergencyCoverageMonths: number | null;
-  coverageBand: CoverageBand;
-  priority: PlanPriority;
-  investableAmountShown: boolean;
-  headline: string;
-  explanation: string;
-  allocations: PlanAllocation[];
-  categories: PlanCategory[];
-  bufferStanding: BufferStanding;
-  standingLabel: string;
-  whyCoverage: string;
-  whyHorizon: string;
-  whyRisk: string;
-  nextLook: string;
-  notes: string[];
-  disclaimer: string;
-}
-
 export interface RiskScenario {
   id: string;
   label: string;
@@ -197,38 +126,50 @@ export interface SavedSimulation {
   firewallChoice: FirewallChoice | null;
 }
 
-export interface ProgressState {
-  stage: JourneyStage;
-  wizardStep: number;
-  furthestStep: number;
-  snapshotComplete: boolean;
-  goalComplete: boolean;
-  riskComplete: boolean;
-  reviewComplete: boolean;
-  completedStages: JourneyStage[];
-  simulationReviewed: boolean;
-  firewallChoice: FirewallChoice | null;
-  updatedAt: string | null;
+/** One saved monthly check-in. Only recorded when the person asks for it. */
+export interface MonthlyReview {
+  /** Calendar month, YYYY-MM. */
+  month: string;
+  outcome: Outcome;
+  netCashFlow: number;
+  emergencySavings: number;
+  emergencyTarget: number;
+  coverageMonths: number | null;
+  investable: number;
+  goalSaved: number | null;
 }
 
-export interface PrototypeState {
-  version: 1;
+/** Assumptions the person has changed. null means the default. */
+export interface UserSettings {
+  targetMonths: number | null;
+  safetyMarginPercent: number | null;
+  haircutPercent: number | null;
+}
+
+export type VisitedStage = "plan" | "simulate" | "protect" | "decide";
+
+export interface AppState {
+  version: 2;
   personaId: string | null;
-  snapshot: SnapshotDraft;
+  profile: ProfileDraft;
   goal: GoalDraft;
   riskAnswers: Record<string, string>;
   wizardStep: number;
   furthestStep: number;
-  simulationReviewed: boolean;
-  firewallChoice: FirewallChoice | null;
-  selectedOptionId: string | null;
+  settings: UserSettings;
+  /** Monthly amount typed on the Protect page. Blank uses the suggested amount. */
+  contribution: string;
+  visited: Record<VisitedStage, boolean>;
+  reviews: MonthlyReview[];
+  goalSaved: string;
   confidenceBaseline: number | null;
+  confidenceNow: number | null;
+  selectedOptionId: string | null;
   simulationAmount: string;
   allocationPercent: number | null;
   scenarioComfort: ScenarioComfort | null;
   scenarioAcknowledged: boolean;
+  firewallChoice: FirewallChoice | null;
   savedSimulation: SavedSimulation | null;
-  planViewed: boolean;
-  confidenceNow: number | null;
   updatedAt: string | null;
 }

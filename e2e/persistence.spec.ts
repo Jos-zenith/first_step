@@ -1,99 +1,86 @@
 import { expect, test } from "@playwright/test";
-import { EVENTS_KEY, savedState, startBlank, STORAGE_KEY } from "./helpers";
+import {
+  EVENTS_KEY,
+  fillIncome,
+  heading,
+  next,
+  openDemo,
+  savedState,
+  startBlank,
+  STEP_HEADINGS,
+  STORAGE_KEY,
+} from "./helpers";
 
-test("Eval 12 — entered answers remain after a reload", async ({ page }) => {
+test("answers and the current step survive a reload", async ({ page }) => {
   await startBlank(page);
-  await page.getByLabel("Age").fill("24");
-  await page.getByLabel("Monthly income").fill("18000");
-  await page.getByLabel("Essential monthly expenses").fill("9000");
-  await page.getByLabel("Current liquid savings").fill("12000");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Your goal" })).toBeVisible();
-  await page.locator("#type").getByRole("radio", { name: /Travel/ }).check();
-  await page.getByLabel("Target amount").fill("15000");
-  await page.locator("#horizon").getByRole("radio", { name: /1–3 years/ }).check();
-  await expect.poll(async () => savedState(page)).toContain("15000");
+  await fillIncome(page, { income: "18000" });
+  await next(page);
+  await page.locator("#essentialExpenses").fill("9000");
+  await expect.poll(async () => (await savedState(page))?.profile.essentialExpenses).toBe("9000");
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Your goal" })).toBeVisible();
-  await expect(page.getByLabel("Target amount")).toHaveValue("15000");
-  await expect(page.locator("#type").getByRole("radio", { name: /Travel/ })).toBeChecked();
-  await page.getByRole("button", { name: "1. Start" }).click();
-  await expect(page.getByLabel("Monthly income")).toHaveValue("18000");
+  await heading(page, STEP_HEADINGS[1]);
+  await expect(page.locator("#essentialExpenses")).toHaveValue("9000");
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.locator("#monthlyIncome")).toHaveValue("18000");
 });
 
-test("Eval 13 — Start over clears this prototype’s saved answers", async ({ page }) => {
-  await startBlank(page);
-  await page.getByLabel("Age").fill("24");
-  await page.getByLabel("Monthly income").fill("18000");
-  await page.getByLabel("Essential monthly expenses").fill("9000");
-  await page.getByLabel("Current liquid savings").fill("12000");
-  await expect.poll(async () => savedState(page)).toContain("18000");
+test("Start over clears this app’s data and nothing else", async ({ page }) => {
+  await openDemo(page, "student");
   await page.evaluate(() => localStorage.setItem("unrelated-app-key", "keep-me"));
   await page.getByRole("button", { name: "Start over" }).click();
+  await page.getByRole("button", { name: "Keep them" }).click();
+  expect((await savedState(page)).personaId).toBe("student");
+
+  await page.getByRole("button", { name: "Start over" }).click();
   await page.getByRole("button", { name: "Clear saved answers" }).click();
-  await expect(page.getByLabel("Monthly income")).toHaveValue("");
-  await expect(page.getByLabel("Age")).toHaveValue("");
+  await heading(page, STEP_HEADINGS[0]);
+  await expect(page.locator("#monthlyIncome")).toHaveValue("");
   await page.reload();
-  await expect(page.getByLabel("Monthly income")).toHaveValue("");
-  const stored = await savedState(page);
-  expect(stored ?? "").not.toContain("18000");
-  const leftover = await page.evaluate(
-    ([eventsKey, decoy]) => ({
-      events: localStorage.getItem(eventsKey),
-      decoy: localStorage.getItem(decoy),
-    }),
-    [EVENTS_KEY, "unrelated-app-key"] as const,
+  await expect(page.locator("#monthlyIncome")).toHaveValue("");
+  const left = await page.evaluate(
+    ([events]) => [localStorage.getItem(events), localStorage.getItem("unrelated-app-key")],
+    [EVENTS_KEY] as const,
   );
-  expect(leftover.decoy).toBe("keep-me");
-  expect(leftover.events ?? "").not.toContain("snapshot_completed");
-  await page.evaluate(() => localStorage.removeItem("unrelated-app-key"));
-  expect(STORAGE_KEY).toBe("groww-starter-prototype-v1");
+  expect(left[0] ?? "").not.toContain("snapshot_completed");
+  expect(left[1]).toBe("keep-me");
 });
 
-test("Back returns to the previous step and keeps the amount entered", async ({ page }) => {
+test("opening a demo asks before replacing numbers already entered", async ({ page }) => {
   await startBlank(page);
-  await page.getByLabel("Age").fill("22");
-  await page.getByLabel("Monthly income").fill("12000");
-  await page.getByLabel("Essential monthly expenses").fill("7000");
-  await page.getByLabel("Current liquid savings").fill("4000");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Your goal" })).toBeVisible();
-  await page.getByRole("button", { name: "Back" }).click();
-  await expect(page.getByRole("heading", { name: "Your starting point" })).toBeVisible();
-  await expect(page.getByLabel("Monthly income")).toHaveValue("12000");
+  await page.locator("#monthlyIncome").fill("12345");
+  await page.goto("/understand?persona=intern");
+  await page.getByRole("button", { name: "Keep my numbers" }).click();
+  await expect(page.locator("#monthlyIncome")).toHaveValue("12345");
+  await page.goto("/understand?persona=intern");
+  await page.getByRole("button", { name: "Replace with the demo" }).click();
+  await expect(page.getByText("You are looking at the fictional Intern demo.")).toBeVisible();
 });
 
-test("A negative amount stays on the step with a neutral message", async ({ page }) => {
-  await startBlank(page);
-  await page.getByLabel("Age").fill("22");
-  await page.getByLabel("Monthly income").fill("-5");
-  await page.getByLabel("Essential monthly expenses").fill("1000");
-  await page.getByLabel("Current liquid savings").fill("0");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Your starting point" })).toBeVisible();
-  await expect(page.getByText("Negative values are not used in this prototype.")).toBeVisible();
-});
-
-test("An amount above the prototype maximum is rejected", async ({ page }) => {
-  await startBlank(page);
-  await page.getByLabel("Age").fill("22");
-  await page.getByLabel("Monthly income").fill("1000001");
-  await page.getByLabel("Essential monthly expenses").fill("1000");
-  await page.getByLabel("Current liquid savings").fill("0");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Your starting point" })).toBeVisible();
-  await expect(page.getByText("Enter an amount up to ₹10,00,000.")).toBeVisible();
-});
-
-test("The main routes open without a login", async ({ page }) => {
+test("an earlier version’s saved answers carry over without inventing figures", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Groww FirstStep" })).toBeVisible();
-  await expect(page.getByText(/log in|sign in|password/i)).toHaveCount(0);
-  await page.goto("/plan");
-  await expect(page.getByRole("heading", { name: "Your starter plan", exact: true })).toBeVisible();
-  await expect(page.getByText("Add a starting point first.")).toBeVisible();
-  await page.goto("/simulate");
-  await expect(page.getByRole("heading", { name: "Risk in rupees" })).toBeVisible();
-  await page.goto("/progress");
-  await expect(page.getByRole("heading", { name: "Where this journey stands" })).toBeVisible();
+  await page.evaluate((key) => {
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        version: 1,
+        snapshot: { age: "23", monthlyIncome: "35000", essentialExpenses: "20000", liquidSavings: "40000" },
+        goal: { type: "travel", targetAmount: "20000", horizon: "1-3-years" },
+        riskAnswers: {},
+        wizardStep: 3,
+        furthestStep: 3,
+      }),
+    );
+  }, STORAGE_KEY);
+  await page.goto("/understand");
+  await expect(page.locator("#monthlyIncome")).toHaveValue("35000");
+  await page.goto("/decide");
+  await expect(page.getByText(/Still needed:/)).toBeVisible();
+});
+
+test("unreadable saved data falls back to an empty start", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate((key) => localStorage.setItem(key, "{not json"), STORAGE_KEY);
+  await page.goto("/understand");
+  await heading(page, STEP_HEADINGS[0]);
+  await expect(page.locator("#monthlyIncome")).toHaveValue("");
 });

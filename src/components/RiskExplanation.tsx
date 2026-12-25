@@ -7,13 +7,13 @@ import { riskLevelLabel } from "@/lib/risk";
 export function RiskExplanation({ profile }: { profile: RiskProfile }) {
   return (
     <div className="stack">
-      <p className="comfort">
-        Your current comfort level: <strong>{riskLevelLabel(profile.level)}</strong>
+      <p>
+        Your comfort with ups and downs: <strong>{riskLevelLabel(profile.level)}</strong>
       </p>
-      <p className="hint">A description of these answers. Not a suggestion to choose an option.</p>
+      <p className="hint">This is how a fall might feel to you. It is not whether your finances could absorb one.</p>
       <ExplainToggle label="Why am I seeing this?">
         <p>{profile.summary}</p>
-        <ul className="factor-list">
+        <ul className="bullets">
           {profile.factors.map((factor) => (
             <li key={factor.questionId}>
               <p>

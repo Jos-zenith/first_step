@@ -1,33 +1,29 @@
 export function Meter({
   label,
   value,
-  detail,
   percent,
-  tone = "indigo",
+  markerPercent,
+  detail,
 }: {
   label: string;
   value: string;
+  percent: number;
+  markerPercent?: number;
   detail?: string;
-  percent: number | null;
-  tone?: "indigo" | "sky" | "mint" | "stone";
 }) {
-  const width = percent === null ? 0 : Math.min(100, Math.max(0, percent));
-
+  const width = Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : 0;
   return (
     <div className="meter">
       <div className="meter-top">
         <span>{label}</span>
-        <strong>{value}</strong>
+        <strong className="num">{value}</strong>
       </div>
-      {percent !== null ? (
-        <div
-          className="meter-track"
-          role="img"
-          aria-label={`${label}: ${value}${detail ? `. ${detail}` : ""}`}
-        >
-          <span className={`meter-fill tone-${tone}`} style={{ width: `${width}%` }} />
-        </div>
-      ) : null}
+      <div className="meter-track" role="img" aria-label={`${label}: ${value}${detail ? `. ${detail}` : ""}`}>
+        <span className="meter-fill" style={{ width: `${width}%` }} />
+        {markerPercent !== undefined && markerPercent > 0 && markerPercent < 100 ? (
+          <span className="meter-marker" style={{ left: `${markerPercent}%` }} />
+        ) : null}
+      </div>
       {detail ? <p className="hint">{detail}</p> : null}
     </div>
   );

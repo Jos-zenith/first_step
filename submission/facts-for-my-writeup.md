@@ -1,22 +1,25 @@
 # Facts for my writeup
 
-- product name: Groww FirstStep
-- tagline: From first paycheck to first confident investment.
-- user targeted: about 20–26, early paychecks, first or early investing decisions
-- hypothesis tested: a rule-based walkthrough of surplus, buffer, a rupee drop, and a pause is the product
-- scope: First Paycheck Investing OS, Risk Reality Simulator, FOMO Firewall
-- scope: Starter Plan is the paycheck-rule result, then simulate, pause, simulated decision, progress
+- product name: Groww Finora
+- positioning: Understand your financial readiness before making your first investment.
+- earlier tagline: From first paycheck to first confident investment.
+- user targeted: students, interns and first-job earners in India
+- hypothesis tested: seeing whether you are ready, and why, is more useful than another product list
+- scope: six steps: Understand, Plan, Simulate, Protect, Decide, Progress, plus a hypothetical practice screen
+- results: Not ready yet, Build your foundation, Ready to explore
 - out-of-scope: official Groww product, investment advice, real transactions, accounts, database, external data service, environment variables
 - out-of-scope: external model services, chat interfaces, embeddings, recommendation models
-- feature names: starter wizard, Starter Plan, Risk Reality Simulator, FOMO Firewall, progress
-- assumptions: synthetic personas and fictional categories only
-- assumptions: monthly surplus is income minus essential expenses, floored at ₹0
-- assumptions: illustrative emergency target is essential expenses × 3
-- assumptions: buffer standing labels are Weak, Developing, Comparatively healthy, or Not calculated
-- assumptions: scenario drops are −10%, −20%, −30% and are not forecasts
-- assumptions: five pause rules, none of which block a simulated save
+- assumptions: synthetic personas (six) and fictional categories (four) only
+- assumptions: net cash flow is income minus essentials, other spending and repayments, and can be negative
+- assumptions: emergency target is (essentials + repayments) × 3 months for steady income, × 6 for variable or temporary income
+- assumptions: variable income is planned on the lowest recent month
+- assumptions: 20% safety margin; 14% high-interest threshold; 40% debt-burden limit
+- assumptions: comfort with losses never changes the readiness result
+- assumptions: five shocks (income falls, surprise bill, markets fall, costs rise, income stops)
+- assumptions: practice pauses never block a save
 - assumptions: state stays in this browser under `groww-starter-prototype-v1`
-- metrics considered: monthly surplus, months of essential expenses covered, comfort level, share of one option, confidence before and after
-- eval coverage: `npm test` decision-engine files under `tests/`
-- eval coverage: Playwright file set under `e2e/`, 16 numbered evals plus safety and guard checks, recorded in `submission/evals-used.md`
-- eval coverage: manual browser notes in `submission/manual-testing.md`
+- metrics considered: net cash flow, amount free to invest, months of emergency cover, debt burden, confidence before and after
+- eval coverage: `npm test` files under `tests/`, including ten readiness scenarios
+- eval coverage: Playwright files under `e2e/`, recorded in `submission/evals-used.md`
+- eval coverage: screenshot review in `submission/manual-testing.md`
+- not done: research with real users, adviser review, accessibility audit

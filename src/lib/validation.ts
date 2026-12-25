@@ -1,106 +1,34 @@
+/** Goal and comfort answers. Money inputs are validated in the engine. */
 import { goalDefinitions, horizonDefinitions } from "@/data/goals";
 import { riskQuestions } from "@/data/riskQuestions";
+import { INPUT_LIMITS, type FieldErrors } from "@/engine/validation";
 import { formatRupees, parseWholeNumber } from "@/lib/money";
-import type { FinancialSnapshot, Goal, GoalDraft, InvestmentExperience, SnapshotDraft } from "@/types";
+import type { Goal, GoalDraft } from "@/types";
 
-export const LIMITS = {
-  age: { min: 16, max: 80 },
-  monthlyIncome: { min: 0, max: 1_000_000 },
-  essentialExpenses: { min: 0, max: 1_000_000 },
-  liquidSavings: { min: 0, max: 50_000_000 },
-  targetAmount: { min: 1, max: 50_000_000 },
-} as const;
+export type { FieldErrors };
 
-export type FieldErrors = Record<string, string>;
-
-function moneyError(raw: string, label: string, max: number, allowZero: boolean): string | null {
-  if (raw.trim() === "") {
-    return allowZero
-      ? `Enter ${label}. Use 0 if there is none.`
-      : `Enter ${label} above ₹0.`;
-  }
-  if (raw.includes("-")) {
-    return "Use 0 or a positive amount. Negative values are not used in this prototype.";
-  }
-  const value = parseWholeNumber(raw);
-  if (value === null) {
-    return "Use digits only, in whole rupees.";
-  }
-  if (!allowZero && value < 1) {
-    return `Enter ${label} above ₹0.`;
-  }
-  if (value > max) {
-    return `Enter an amount up to ${formatRupees(max)}.`;
-  }
-  return null;
-}
-
-export function validateSnapshotFields(draft: SnapshotDraft): FieldErrors {
-  const errors: FieldErrors = {};
-  const ageRaw = draft.age.trim();
-  if (ageRaw === "") {
-    errors.age = "Enter your age.";
-  } else if (ageRaw.includes("-") || ageRaw.includes(".")) {
-    errors.age = "Use a whole number for age.";
-  } else {
-    const age = parseWholeNumber(ageRaw);
-    if (age === null) {
-      errors.age = "Use a whole number for age.";
-    } else if (age < LIMITS.age.min || age > LIMITS.age.max) {
-      errors.age = `Enter an age from ${LIMITS.age.min} to ${LIMITS.age.max}.`;
-    }
-  }
-
-  const incomeError = moneyError(
-    draft.monthlyIncome,
-    "monthly income",
-    LIMITS.monthlyIncome.max,
-    true,
-  );
-  if (incomeError) errors.monthlyIncome = incomeError;
-
-  const expenseError = moneyError(
-    draft.essentialExpenses,
-    "essential monthly expenses",
-    LIMITS.essentialExpenses.max,
-    true,
-  );
-  if (expenseError) errors.essentialExpenses = expenseError;
-
-  const savingsError = moneyError(
-    draft.liquidSavings,
-    "current liquid savings",
-    LIMITS.liquidSavings.max,
-    true,
-  );
-  if (savingsError) errors.liquidSavings = savingsError;
-
-  return errors;
-}
-
-export function snapshotFromDraft(
-  draft: SnapshotDraft,
-  investmentExperience: InvestmentExperience | null,
-): FinancialSnapshot | null {
-  if (Object.keys(validateSnapshotFields(draft)).length > 0) return null;
-  return {
-    age: parseWholeNumber(draft.age) as number,
-    monthlyIncome: parseWholeNumber(draft.monthlyIncome) as number,
-    essentialExpenses: parseWholeNumber(draft.essentialExpenses) as number,
-    liquidSavings: parseWholeNumber(draft.liquidSavings) as number,
-    investmentExperience,
-  };
+export function goalIsBlank(draft: GoalDraft): boolean {
+  return !draft.type && !draft.horizon && draft.targetAmount.trim() === "";
 }
 
 export function validateGoalFields(draft: GoalDraft): FieldErrors {
   const errors: FieldErrors = {};
   if (!draft.type || !goalDefinitions.some((goal) => goal.type === draft.type)) {
-    errors.type = "Choose a goal to continue.";
+    errors.type = "Choose a goal.";
   }
-  const amountError = moneyError(draft.targetAmount, "a target amount", LIMITS.targetAmount.max, false);
-  if (amountError) errors.targetAmount = amountError;
+  const raw = draft.targetAmount.trim();
+  const amount = parseWholeNumber(raw);
+  if (raw === "") {
+    errors.targetAmount = "Enter a target amount above ₹0.";
+  } else if (amount === null) {
+    errors.targetAmount = "Use digits only, in whole rupees.";
+  } else if (amount < 1) {
+    errors.targetAmount = "Enter a target amount above ₹0.";
+  } else if (amount > INPUT_LIMITS.total) {
+    errors.targetAmount = `Enter an amount up to ${formatRupees(INPUT_LIMITS.total)}.`;
+  }
   if (!draft.horizon || !horizonDefinitions.some((horizon) => horizon.id === draft.horizon)) {
-    errors.horizon = "Choose a time horizon to continue.";
+    errors.horizon = "Choose a time horizon.";
   }
   return errors;
 }

@@ -2,8 +2,8 @@ import { RISK_BAND_RULE, riskQuestions } from "@/data/riskQuestions";
 import type { RiskLevel, RiskProfile, RiskQuestion } from "@/types";
 
 export function riskLevelForScore(score: number): RiskLevel {
-  if (score <= 2) return "low";
-  if (score <= 5) return "moderate";
+  if (score <= 1) return "low";
+  if (score <= 4) return "moderate";
   return "high";
 }
 

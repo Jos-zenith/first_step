@@ -1,75 +1,85 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { formatRupees } from "../src/lib/money.ts";
+import { personas } from "../src/data/personas.ts";
 import {
-  goalFromDraft,
-  snapshotFromDraft,
-  validateGoalFields,
-  validateRiskAnswers,
-  validateSnapshotFields,
-} from "../src/lib/validation.ts";
+  draftFromProfile,
+  emptyProfileDraft,
+  incompleteSections,
+  profileFromDraft,
+  profileWarnings,
+  validateSection,
+  type ProfileDraft,
+} from "../src/engine/validation.ts";
+import { formatRupees } from "../src/lib/money.ts";
+import { goalFromDraft, validateGoalFields, validateRiskAnswers } from "../src/lib/validation.ts";
 
-const validSnapshot = {
-  age: "21",
-  monthlyIncome: "8,000",
-  essentialExpenses: "12000",
-  liquidSavings: "0",
-};
+const complete = (): ProfileDraft => draftFromProfile(personas[3].profile);
 
 describe("input validation", () => {
-  it("allows zero income, zero savings, and expenses above income", () => {
-    const errors = validateSnapshotFields({
-      ...validSnapshot,
-      monthlyIncome: "0",
-      essentialExpenses: "500",
-      liquidSavings: "0",
+  it("never reads a blank as zero", () => {
+    assert.deepEqual(incompleteSections(emptyProfileDraft()), ["income", "spending", "debts", "savings"]);
+    assert.equal(profileFromDraft({ ...complete(), discretionaryExpenses: "" }), null);
+    assert.equal(profileFromDraft({ ...complete(), monthlyInvesting: " " }), null);
+    assert.equal(profileFromDraft({ ...complete(), hasDebts: "" }), null);
+    assert.ok(profileFromDraft({ ...complete(), discretionaryExpenses: "0" }));
+  });
+
+  it("rejects negatives, decimals and amounts above the limits", () => {
+    const errors = validateSection({ ...complete(), monthlyIncome: "-5" }, "income");
+    assert.match(errors.monthlyIncome, /negative/);
+    assert.ok(validateSection({ ...complete(), essentialExpenses: "10.5" }, "spending").essentialExpenses);
+    assert.ok(validateSection({ ...complete(), liquidSavings: "50000001" }, "savings").liquidSavings);
+    assert.equal(profileFromDraft({ ...complete(), monthlyIncome: "1,00,000" })?.monthlyIncome, 100000);
+  });
+
+  it("checks debts, including a loan not yet being repaid", () => {
+    const draft = (debt: Partial<ProfileDraft["debts"][number]>): ProfileDraft => ({
+      ...complete(),
+      hasDebts: "yes",
+      debts: [{ id: "d", kind: "education", monthlyPayment: "0", outstanding: "", annualRate: "", ...debt }],
     });
-    assert.deepEqual(errors, {});
-    const parsed = snapshotFromDraft(
-      { ...validSnapshot, monthlyIncome: "0", essentialExpenses: "500", liquidSavings: "0" },
-      null,
-    );
-    assert.equal(parsed?.monthlyIncome, 0);
-    assert.equal(parsed?.essentialExpenses, 500);
+    assert.ok(validateSection(draft({}), "debts")["debt-0-outstanding"]);
+    assert.deepEqual(validateSection(draft({ outstanding: "200000" }), "debts"), {});
+    assert.ok(validateSection(draft({ outstanding: "1", annualRate: "101" }), "debts")["debt-0-annualRate"]);
+    assert.ok(validateSection(draft({ kind: "" }), "debts")["debt-0-kind"]);
+    assert.equal(profileFromDraft(draft({ outstanding: "200000", annualRate: "10.5" }))?.debts[0].annualRate, 10.5);
+    assert.ok(validateSection({ ...complete(), hasDebts: "yes", debts: [] }, "debts").hasDebts);
   });
 
-  it("rejects negatives, blanks, decimals, and values above the prototype maximums", () => {
-    const errors = validateSnapshotFields({
-      age: "-1",
-      monthlyIncome: "",
-      essentialExpenses: "10.5",
-      liquidSavings: "50000001",
-    });
-    assert.ok(errors.age);
-    assert.ok(errors.monthlyIncome);
-    assert.ok(errors.essentialExpenses);
-    assert.ok(errors.liquidSavings);
-    assert.equal(snapshotFromDraft({ age: "15", monthlyIncome: "1", essentialExpenses: "1", liquidSavings: "1" }, null), null);
+  it("checks upcoming expenses and variable income", () => {
+    const due = { ...complete(), hasUpcoming: "yes" as const, upcoming: [{ id: "u", label: "", amount: "0", monthsAway: "0", payFrom: "savings" as const }] };
+    const errors = validateSection(due, "savings");
+    assert.ok(errors["upcoming-0-label"] && errors["upcoming-0-amount"] && errors["upcoming-0-monthsAway"]);
+    const variable = { ...complete(), incomeStability: "variable" as const, lowestMonthlyIncome: "90000" };
+    assert.ok(validateSection(variable, "income").lowestMonthlyIncome);
   });
 
-  it("accepts ages at the documented bounds", () => {
-    assert.equal(validateSnapshotFields({ ...validSnapshot, age: "16" }).age, undefined);
-    assert.equal(validateSnapshotFields({ ...validSnapshot, age: "80" }).age, undefined);
-    assert.ok(validateSnapshotFields({ ...validSnapshot, age: "81" }).age);
+  it("warns about inconsistent entries without blocking them", () => {
+    const over = { ...complete(), essentialExpenses: "90000" };
+    assert.equal(validateSection(over, "spending").essentialExpenses, undefined);
+    assert.match(profileWarnings(over, "spending")[0], /higher than your ₹60,000/);
+    assert.match(profileWarnings({ ...complete(), essentialExpenses: "0" }, "spending")[0], /cannot be measured/);
+    assert.match(profileWarnings({ ...complete(), liquidSavings: "40000000" }, "savings")[0], /five years/);
+    assert.match(profileWarnings({ ...complete(), monthlyIncome: "0" }, "income")[0], /not be suggested/);
   });
 
-  it("requires a goal, a whole-rupee target, and a horizon", () => {
+  it("round-trips every demo persona", () => {
+    for (const persona of personas) {
+      assert.deepEqual(profileFromDraft(draftFromProfile(persona.profile)), persona.profile, persona.id);
+    }
+  });
+
+  it("requires a goal, a whole-rupee target and a horizon", () => {
     const errors = validateGoalFields({ type: null, targetAmount: "0", horizon: null });
-    assert.ok(errors.type);
-    assert.ok(errors.targetAmount);
-    assert.ok(errors.horizon);
-    const goal = goalFromDraft({ type: "travel", targetAmount: "45000", horizon: "1-3-years" });
-    assert.equal(goal?.targetAmount, 45000);
+    assert.ok(errors.type && errors.targetAmount && errors.horizon);
+    assert.equal(goalFromDraft({ type: "travel", targetAmount: "45000", horizon: "1-3-years" })?.targetAmount, 45000);
   });
 
   it("requires an answer for every comfort question", () => {
-    const errors = validateRiskAnswers({ "temporary-drop": "need-now" });
-    assert.equal(Object.keys(errors).length, 3);
+    assert.equal(Object.keys(validateRiskAnswers({ "temporary-drop": "need-now" })).length, 2);
   });
 
   it("formats rupees for India", () => {
-    const formatted = formatRupees(100000);
-    assert.match(formatted, /1,00,000/);
-    assert.match(formatted, /₹/);
+    assert.match(formatRupees(100000), /₹1,00,000/);
   });
 });

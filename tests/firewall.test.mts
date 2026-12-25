@@ -110,6 +110,27 @@ describe("FOMO firewall", () => {
     assert.equal(signals.some((signal) => signal.id === "buffer-mismatch"), false);
   });
 
+  it("ties a practice choice to the readiness result", () => {
+    const at = (outcome: "not-ready" | "build-foundation" | "ready-to-explore", amount: number) =>
+      evaluateFirewall(input({
+        allocations: [{ optionId: "balanced-basket", percent: 50 }],
+        readiness: { outcome, investableMonthly: 5000, amount },
+      })).map((signal) => signal.id);
+    assert.deepEqual(at("not-ready", 100), ["not-ready"]);
+    assert.deepEqual(at("build-foundation", 100), ["not-ready"]);
+    assert.deepEqual(at("ready-to-explore", 5000), []);
+    assert.deepEqual(at("ready-to-explore", 5001), ["above-affordable"]);
+  });
+
+  it("skips the comfort and horizon checks when they were not answered", () => {
+    const signals = evaluateFirewall(input({
+      riskLevel: null,
+      horizon: null,
+      allocations: [{ optionId: "growth-basket", percent: 50 }],
+    }));
+    assert.deepEqual(signals, []);
+  });
+
   it("can raise several pauses at once without a blocking flag", () => {
     const signals = evaluateFirewall(
       input({

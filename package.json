@@ -1,5 +1,5 @@
 {
-  "name": "groww-firststep",
+  "name": "groww-finora",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint",
     "test:e2e": "playwright test",
-    "test": "node --experimental-strip-types --import ./tests/register.mjs --test tests/finance.test.mts tests/plan.test.mts tests/risk.test.mts tests/firewall.test.mts tests/simulator.test.mts tests/simulation-session.test.mts tests/journey.test.mts tests/validation.test.mts tests/storage.test.mts tests/copy.test.mts"
+    "test": "node --experimental-strip-types --import ./tests/register.mjs --test \"tests/*.test.mts\""
   },
   "dependencies": {
     "next": "16.3.8",

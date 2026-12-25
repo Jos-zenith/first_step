@@ -12,7 +12,7 @@ type ChoiceGroupProps = {
   value: string | null;
   options: Choice[];
   error?: string;
-  layout?: "stack" | "scale";
+  layout?: "stack" | "scale" | "inline";
   onChange: (id: string) => void;
 };
 
@@ -39,7 +39,7 @@ export function ChoiceGroup({
           {hint}
         </p>
       ) : null}
-      <div className={layout === "scale" ? "choices scale" : "choices"}>
+      <div className={layout === "stack" ? "choices" : `choices ${layout}`}>
         {options.map((option) => (
           <label className="choice" key={option.id}>
             <input

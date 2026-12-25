@@ -1,34 +1,37 @@
-import { getInvestmentOption } from "@/data/investmentOptions";
-import { goalTitle, horizonLabel } from "@/data/goals";
-import { coverageBand, monthlySurplus } from "@/lib/finance";
-import { formatRupees } from "@/lib/money";
-import { bufferStandingCopy } from "@/lib/plan";
+import { OUTCOME_LABELS } from "@/engine/explain";
+import { formatMonths } from "@/engine/format";
+import { assessState } from "@/lib/assessment";
+import { formatRupees, parseWholeNumber } from "@/lib/money";
 import { riskLevelLabel, scoreRisk } from "@/lib/risk";
-import { goalFromDraft, snapshotFromDraft, validateRiskAnswers } from "@/lib/validation";
-import type { PrototypeState } from "@/types";
+import { REVIEW_LIMIT } from "@/lib/storage";
+import { goalFromDraft } from "@/lib/validation";
+import type { Assessment } from "@/engine/types";
+import type { LearningCardId } from "@/data/learningCards";
+import type { AppState, JourneyStage, MonthlyReview } from "@/types";
 
 export const CONFIDENCE_DROP_MESSAGE =
   "Understanding more risk can sometimes reduce confidence. That can still be useful.";
 
-export interface JourneyCheck {
-  id: "snapshot" | "goal" | "risk" | "plan" | "scenario" | "pressure";
-  label: string;
-  done: boolean;
-}
+export const STAGES: { id: JourneyStage; label: string; href: string }[] = [
+  { id: "understand", label: "Understand", href: "/understand" },
+  { id: "plan", label: "Plan", href: "/plan" },
+  { id: "simulate", label: "Simulate", href: "/simulate" },
+  { id: "protect", label: "Protect", href: "/protect" },
+  { id: "decide", label: "Decide", href: "/decide" },
+  { id: "progress", label: "Progress", href: "/progress" },
+];
 
-export function journeyChecklist(state: PrototypeState): JourneyCheck[] {
-  const snapshot = snapshotFromDraft(state.snapshot, null);
-  const goal = goalFromDraft(state.goal);
-  const riskComplete = Object.keys(validateRiskAnswers(state.riskAnswers)).length === 0;
-  const decisionSaved = state.savedSimulation !== null;
-  return [
-    { id: "snapshot", label: "Financial snapshot", done: snapshot !== null },
-    { id: "goal", label: "Goal defined", done: goal !== null },
-    { id: "risk", label: "Risk profile understood", done: riskComplete },
-    { id: "plan", label: "Starter Plan reviewed", done: snapshot !== null && state.planViewed },
-    { id: "scenario", label: "Risk scenario simulated", done: decisionSaved },
-    { id: "pressure", label: "Decision pressure-tested", done: decisionSaved },
-  ];
+/** A stage is done only from a saved fact, never just by opening the Progress page. */
+export function stageStatus(state: AppState): Record<JourneyStage, boolean> {
+  const complete = assessState(state) !== null;
+  return {
+    understand: complete,
+    plan: complete && state.visited.plan,
+    simulate: complete && state.visited.simulate,
+    protect: complete && state.visited.protect,
+    decide: complete && state.visited.decide,
+    progress: state.reviews.length > 0,
+  };
 }
 
 export function confidenceNote(before: number | null, now: number | null): string | null {
@@ -42,74 +45,100 @@ export function firewallSignalSummary(id: string): string {
   if (id === "risk-mismatch") return "Higher-volatility option with a Low comfort level";
   if (id === "horizon-mismatch") return "Higher-volatility option with a short goal horizon";
   if (id === "buffer-mismatch") return "Thin cash buffer with a higher-volatility share";
+  if (id === "not-ready") return "Your assessment said not to invest yet";
+  if (id === "above-affordable") return "More than your monthly room supports";
   return "A pause was recorded";
 }
 
 export function summarizeFirewallSignals(ids: string[]): string[] {
-  const lines: string[] = [];
-  for (const id of ids) {
-    const line = firewallSignalSummary(id);
-    if (!lines.includes(line)) lines.push(line);
-  }
-  return lines;
+  return [...new Set(ids.map(firewallSignalSummary))];
 }
 
-export function whatYouLearned(state: PrototypeState): string {
-  const snapshot = snapshotFromDraft(state.snapshot, null);
-  if (!snapshot) return "Nothing has been saved yet, so there is no journey summary.";
-  const surplus = monthlySurplus(snapshot.monthlyIncome, snapshot.essentialExpenses);
-  const standing = bufferStandingCopy(coverageBand(snapshot));
-  const goal = goalFromDraft(state.goal);
-  const profile = scoreRisk(state.riskAnswers);
+export function monthKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export function monthLabel(month: string): string {
+  const [year, value] = month.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" }).format(
+    new Date(year, value - 1, 1),
+  );
+}
+
+export function reviewFrom(assessment: Assessment, month: string, goalSaved: string): MonthlyReview {
+  return {
+    month,
+    outcome: assessment.outcome,
+    netCashFlow: assessment.metrics.netCashFlow,
+    emergencySavings: assessment.metrics.emergencySavings,
+    emergencyTarget: assessment.metrics.emergencyTarget,
+    coverageMonths: assessment.metrics.coverageMonths,
+    investable: assessment.allocation.investable,
+    goalSaved: parseWholeNumber(goalSaved),
+  };
+}
+
+/** One review per month; recording again replaces it. */
+export function upsertReview(reviews: MonthlyReview[], review: MonthlyReview): MonthlyReview[] {
+  return [...reviews.filter((item) => item.month !== review.month), review]
+    .sort((a, b) => a.month.localeCompare(b.month))
+    .slice(-REVIEW_LIMIT);
+}
+
+export function whatYouLearned(state: AppState): string {
+  const assessed = assessState(state);
+  if (!assessed) return "Your numbers are not complete yet, so there is no summary.";
+  const { metrics, outcome, allocation } = assessed.assessment;
   const parts = [
-    `Monthly surplus from the amounts entered is ${formatRupees(surplus)}.`,
-    standing.whyCoverage,
+    `${OUTCOME_LABELS[outcome]}.`,
+    metrics.netCashFlow < 0
+      ? `You are ${formatRupees(-metrics.netCashFlow)} short each month.`
+      : `${formatRupees(metrics.netCashFlow)} is left over each month, and ${formatRupees(allocation.investable)} of it is free to invest.`,
+    metrics.coverageMonths === null
+      ? "Your emergency cover could not be measured."
+      : `Your emergency savings cover ${formatMonths(metrics.coverageMonths)} against a target of ${formatMonths(metrics.targetMonths)}.`,
   ];
-  if (goal) {
-    parts.push(
-      `The goal entered is ${goalTitle(goal.type)}, with a time horizon of ${horizonLabel(goal.horizon)}.`,
-    );
-  }
-  if (profile) {
-    parts.push(`The comfort answers were grouped as ${riskLevelLabel(profile.level)}.`);
-  }
+  const profile = scoreRisk(state.riskAnswers);
+  if (profile) parts.push(`Your comfort with ups and downs is ${riskLevelLabel(profile.level)}.`);
   const saved = state.savedSimulation;
-  if (saved && saved.firewallSignalIds.length === 0) {
-    parts.push("No major mismatch was recorded for the saved illustration.");
-  } else if (saved) {
+  if (saved) {
+    const count = saved.firewallSignalIds.length;
     parts.push(
-      `${saved.firewallSignalIds.length} pause${saved.firewallSignalIds.length === 1 ? "" : "s"} ${saved.firewallSignalIds.length === 1 ? "was" : "were"} recorded for the saved illustration.`,
+      count === 0
+        ? "No major mismatch was recorded for your practice choice."
+        : `${count} ${count === 1 ? "pause was" : "pauses were"} recorded for your practice choice.`,
     );
   }
   return parts.join(" ");
 }
 
-export function whyLearningMattered(
-  topic: "diversification" | "horizon" | "buffer",
-  state: PrototypeState,
-): string {
-  const snapshot = snapshotFromDraft(state.snapshot, null);
+export function whyLearningMattered(card: LearningCardId, state: AppState): string {
+  const assessed = assessState(state);
+  if (!assessed) return "Finish your numbers to see how this applies to you.";
+  const { metrics, allocation, outcome } = assessed.assessment;
+  if (card === "surplus") {
+    return `You have ${formatRupees(Math.max(metrics.netCashFlow, 0))} left over and ${formatRupees(allocation.investable)} free to invest.`;
+  }
+  if (card === "capacity") {
+    const profile = scoreRisk(state.riskAnswers);
+    const comfort = profile ? `Your comfort is ${riskLevelLabel(profile.level)}.` : "You have not answered the comfort questions.";
+    return `${comfort} Your capacity comes from your numbers: ${OUTCOME_LABELS[outcome].toLowerCase()}.`;
+  }
+  if (card === "buffer") {
+    return metrics.coverageMonths === null
+      ? "Your essential costs are ₹0, so cover could not be measured."
+      : `Your cover is ${formatMonths(metrics.coverageMonths)}, against a target of ${formatMonths(metrics.targetMonths)}.`;
+  }
   const goal = goalFromDraft(state.goal);
+  if (card === "horizon") {
+    if (!goal) return "No goal is saved.";
+    return goal.horizon === "under-1-year"
+      ? "Your goal is within a year, so that money should stay out of market-linked options."
+      : "Your goal is more than a year away.";
+  }
   const saved = state.savedSimulation;
-  const option = saved ? getInvestmentOption(saved.optionId) : undefined;
-
-  if (topic === "diversification") {
-    if (!option) return "No illustrated option is saved, so this was not applied to a choice yet.";
-    if (option.diversified) {
-      return `${option.name} is a diversified example in this prototype.`;
-    }
-    return `${option.name} is not diversified, so a large share can raise a pause.`;
-  }
-
-  if (topic === "horizon") {
-    if (!goal) return "No time horizon is saved, so this was not applied to a choice yet.";
-    if (goal.horizon === "under-1-year") {
-      return "The horizon is under 1 year, so a higher-volatility option can raise a pause.";
-    }
-    return `The horizon entered is ${horizonLabel(goal.horizon)}.`;
-  }
-
-  if (!snapshot) return "No amounts are saved, so months of coverage were not calculated.";
-  const standing = bufferStandingCopy(coverageBand(snapshot));
-  return `Under this prototype’s assumption, the buffer is ${standing.standingLabel.toLowerCase()}.`;
+  if (!saved) return "No practice choice is saved yet.";
+  return saved.firewallSignalIds.some((id) => id.startsWith("non-diversified-") || id.startsWith("concentration-"))
+    ? "Your practice choice leaned heavily on one option."
+    : "Your practice choice raised no concentration pause.";
 }

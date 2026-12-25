@@ -1,7 +1,7 @@
+import { INPUT_LIMITS } from "@/engine/validation";
 import type { FirewallInput } from "@/lib/firewall";
 import { parseWholeNumber } from "@/lib/money";
 import { illustrateScenario } from "@/lib/simulator";
-import { LIMITS } from "@/lib/validation";
 import type {
   FirewallChoice,
   FirewallSignal,
@@ -12,7 +12,7 @@ import type {
   TimeHorizon,
 } from "@/types";
 
-export const SIMULATION_AMOUNT_MAX = LIMITS.monthlyIncome.max;
+export const SIMULATION_AMOUNT_MAX = INPUT_LIMITS.monthly;
 
 export const ABOVE_SURPLUS_MESSAGE =
   "This is above the monthly surplus calculated from the information you entered.";
@@ -31,7 +31,7 @@ export const ZERO_AMOUNT_MESSAGE = "Enter an amount above ₹0.";
 export const ZERO_SHARE_MESSAGE = "Set a share above 0%.";
 
 export const MISSING_CONTEXT_MESSAGE =
-  "Complete the Starter flow so the FOMO Firewall can evaluate this decision properly.";
+  "Add a goal and answer the comfort questions so the FOMO Firewall can check this choice.";
 
 export function scenarioCardsVisible(amount: number | null, allocationPercent: number | null): boolean {
   return amount !== null && amount > 0 && allocationPercent !== null && allocationPercent > 0;
@@ -128,10 +128,11 @@ export function comfortConflicts(
 export function firewallInputForSimulation(input: {
   optionId: string;
   percent: number;
-  riskLevel: RiskLevel;
-  horizon: TimeHorizon;
+  riskLevel: RiskLevel | null;
+  horizon: TimeHorizon | null;
   emergencyCoverageMonths: number | null;
   essentialExpenses: number;
+  readiness?: FirewallInput["readiness"];
 }): FirewallInput {
   return {
     allocations: [{ optionId: input.optionId, percent: input.percent }],
@@ -139,6 +140,7 @@ export function firewallInputForSimulation(input: {
     horizon: input.horizon,
     emergencyCoverageMonths: input.emergencyCoverageMonths,
     essentialExpenses: input.essentialExpenses,
+    readiness: input.readiness,
   };
 }
 

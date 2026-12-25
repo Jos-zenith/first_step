@@ -1,67 +1,71 @@
-import { getPersona } from "@/data/personas";
 import { goalDefinitions, horizonDefinitions } from "@/data/goals";
 import { getInvestmentOption } from "@/data/investmentOptions";
+import { getPersona } from "@/data/personas";
 import { riskQuestions } from "@/data/riskQuestions";
+import { DEBT_KIND_LABELS, HAIRCUT_LIMITS, SAFETY_MARGIN_LIMITS, TARGET_MONTHS_LIMITS } from "@/engine/config";
+import {
+  draftFromProfile,
+  emptyProfileDraft,
+  INPUT_LIMITS,
+  type DebtDraft,
+  type ProfileDraft,
+  type UpcomingDraft,
+} from "@/engine/validation";
 import { clearPrototypeEvents } from "@/lib/events";
-import { SIMULATION_AMOUNT_MAX } from "@/lib/simulationSession";
 import { parseWholeNumber } from "@/lib/money";
+import { SIMULATION_AMOUNT_MAX } from "@/lib/simulationSession";
 import type {
+  AppState,
   FirewallChoice,
   GoalDraft,
   GoalType,
-  PrototypeState,
+  MonthlyReview,
   SavedSimulation,
   ScenarioComfort,
-  SnapshotDraft,
   TimeHorizon,
   UserPersona,
+  UserSettings,
 } from "@/types";
 
 export const STORAGE_KEY = "groww-starter-prototype-v1";
+export const REVIEW_LIMIT = 24;
+export const LAST_WIZARD_STEP = 5;
 
-export function emptyPrototypeState(): PrototypeState {
+export function emptyState(): AppState {
   return {
-    version: 1,
+    version: 2,
     personaId: null,
-    snapshot: {
-      age: "",
-      monthlyIncome: "",
-      essentialExpenses: "",
-      liquidSavings: "",
-    },
-    goal: {
-      type: null,
-      targetAmount: "",
-      horizon: null,
-    },
+    profile: emptyProfileDraft(),
+    goal: { type: null, targetAmount: "", horizon: null },
     riskAnswers: {},
     wizardStep: 0,
     furthestStep: 0,
-    simulationReviewed: false,
-    firewallChoice: null,
-    selectedOptionId: null,
+    settings: { targetMonths: null, safetyMarginPercent: null, haircutPercent: null },
+    contribution: "",
+    visited: { plan: false, simulate: false, protect: false, decide: false },
+    reviews: [],
+    goalSaved: "",
     confidenceBaseline: null,
+    confidenceNow: null,
+    selectedOptionId: null,
     simulationAmount: "",
     allocationPercent: null,
     scenarioComfort: null,
     scenarioAcknowledged: false,
+    firewallChoice: null,
     savedSimulation: null,
-    planViewed: false,
-    confidenceNow: null,
     updatedAt: null,
   };
 }
 
-export function stateFromPersona(persona: UserPersona): PrototypeState {
+/** A demo fills every input, so the wizard opens on the review step. */
+export function stateFromPersona(persona: UserPersona): AppState {
   return {
-    ...emptyPrototypeState(),
+    ...emptyState(),
     personaId: persona.id,
-    snapshot: {
-      age: String(persona.age),
-      monthlyIncome: String(persona.monthlyIncome),
-      essentialExpenses: String(persona.essentialExpenses),
-      liquidSavings: String(persona.liquidSavings),
-    },
+    profile: draftFromProfile(persona.profile),
+    wizardStep: LAST_WIZARD_STEP,
+    furthestStep: LAST_WIZARD_STEP,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -70,39 +74,70 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function draftString(value: unknown): string {
-  return typeof value === "string" ? value : "";
+function text(value: unknown, maxLength = 40): string {
+  return typeof value === "string" ? value.slice(0, maxLength) : "";
 }
 
-function clampStep(value: unknown): number {
-  if (typeof value !== "number" || !Number.isInteger(value)) return 0;
-  return Math.min(3, Math.max(0, value));
+function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T | "" {
+  return allowed.includes(value as T) ? (value as T) : "";
 }
 
-function sanitizeSnapshot(value: unknown): SnapshotDraft {
-  const empty = emptyPrototypeState().snapshot;
-  if (!isRecord(value)) return empty;
+function integerIn(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== "number" || !Number.isInteger(value)) return null;
+  return value < min || value > max ? null : value;
+}
+
+function finite(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function sanitizeProfile(value: unknown): ProfileDraft {
+  if (!isRecord(value)) return emptyProfileDraft();
+  const debts: DebtDraft[] = (Array.isArray(value.debts) ? value.debts : [])
+    .filter(isRecord)
+    .slice(0, INPUT_LIMITS.debts)
+    .map((debt, index) => ({
+      id: text(debt.id) || `debt-${index}`,
+      kind: oneOf(debt.kind, Object.keys(DEBT_KIND_LABELS) as Exclude<DebtDraft["kind"], "">[]),
+      monthlyPayment: text(debt.monthlyPayment),
+      outstanding: text(debt.outstanding),
+      annualRate: text(debt.annualRate),
+    }));
+  const upcoming: UpcomingDraft[] = (Array.isArray(value.upcoming) ? value.upcoming : [])
+    .filter(isRecord)
+    .slice(0, INPUT_LIMITS.upcoming)
+    .map((item, index) => ({
+      id: text(item.id) || `upcoming-${index}`,
+      label: text(item.label, 60),
+      amount: text(item.amount),
+      monthsAway: text(item.monthsAway),
+      payFrom: item.payFrom === "income" ? "income" : "savings",
+    }));
   return {
-    age: draftString(value.age),
-    monthlyIncome: draftString(value.monthlyIncome),
-    essentialExpenses: draftString(value.essentialExpenses),
-    liquidSavings: draftString(value.liquidSavings),
+    monthlyIncome: text(value.monthlyIncome),
+    incomeType: oneOf(value.incomeType, ["salary", "stipend", "freelance", "allowance"] as const),
+    incomeStability: oneOf(value.incomeStability, ["steady", "variable", "temporary"] as const),
+    lowestMonthlyIncome: text(value.lowestMonthlyIncome),
+    essentialExpenses: text(value.essentialExpenses),
+    discretionaryExpenses: text(value.discretionaryExpenses),
+    hasDebts: oneOf(value.hasDebts, ["yes", "no"] as const),
+    debts,
+    liquidSavings: text(value.liquidSavings),
+    investmentsValue: text(value.investmentsValue),
+    monthlyInvesting: text(value.monthlyInvesting),
+    hasUpcoming: oneOf(value.hasUpcoming, ["yes", "no"] as const),
+    upcoming,
   };
 }
 
 function sanitizeGoal(value: unknown): GoalDraft {
-  const empty = emptyPrototypeState().goal;
-  if (!isRecord(value)) return empty;
-  const type = goalDefinitions.some((goal) => goal.type === value.type)
-    ? (value.type as GoalType)
-    : null;
-  const horizon = horizonDefinitions.some((item) => item.id === value.horizon)
-    ? (value.horizon as TimeHorizon)
-    : null;
+  if (!isRecord(value)) return emptyState().goal;
   return {
-    type,
-    targetAmount: draftString(value.targetAmount),
-    horizon,
+    type: goalDefinitions.some((goal) => goal.type === value.type) ? (value.type as GoalType) : null,
+    targetAmount: text(value.targetAmount),
+    horizon: horizonDefinitions.some((item) => item.id === value.horizon)
+      ? (value.horizon as TimeHorizon)
+      : null,
   };
 }
 
@@ -119,9 +154,52 @@ function sanitizeAnswers(value: unknown): Record<string, string> {
   return answers;
 }
 
+function sanitizeSettings(value: unknown): UserSettings {
+  if (!isRecord(value)) return emptyState().settings;
+  return {
+    targetMonths: integerIn(value.targetMonths, TARGET_MONTHS_LIMITS.min, TARGET_MONTHS_LIMITS.max),
+    safetyMarginPercent: integerIn(value.safetyMarginPercent, SAFETY_MARGIN_LIMITS.min * 100, SAFETY_MARGIN_LIMITS.max * 100),
+    haircutPercent: integerIn(value.haircutPercent, HAIRCUT_LIMITS.min * 100, HAIRCUT_LIMITS.max * 100),
+  };
+}
+
+function sanitizeReviews(value: unknown): MonthlyReview[] {
+  if (!Array.isArray(value)) return [];
+  const reviews: MonthlyReview[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    const outcome = oneOf(item.outcome, ["not-ready", "build-foundation", "ready-to-explore"] as const);
+    const netCashFlow = finite(item.netCashFlow);
+    const emergencySavings = finite(item.emergencySavings);
+    const emergencyTarget = finite(item.emergencyTarget);
+    const investable = finite(item.investable);
+    if (
+      typeof item.month !== "string" ||
+      !/^\d{4}-\d{2}$/.test(item.month) ||
+      !outcome ||
+      netCashFlow === null ||
+      emergencySavings === null ||
+      emergencyTarget === null ||
+      investable === null
+    ) {
+      continue;
+    }
+    reviews.push({
+      month: item.month,
+      outcome,
+      netCashFlow,
+      emergencySavings,
+      emergencyTarget,
+      coverageMonths: finite(item.coverageMonths),
+      investable,
+      goalSaved: finite(item.goalSaved),
+    });
+  }
+  return reviews.slice(-REVIEW_LIMIT);
+}
+
 function sanitizeChoice(value: unknown): FirewallChoice | null {
-  if (value === "adjust" || value === "continue") return value;
-  return null;
+  return value === "adjust" || value === "continue" ? value : null;
 }
 
 function sanitizeOptionId(value: unknown): string | null {
@@ -129,21 +207,8 @@ function sanitizeOptionId(value: unknown): string | null {
   return getInvestmentOption(value) ? value : null;
 }
 
-function sanitizeConfidence(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isInteger(value)) return null;
-  if (value < 1 || value > 5) return null;
-  return value;
-}
-
 function sanitizeComfort(value: unknown): ScenarioComfort | null {
-  if (value === "exit" || value === "wait" || value === "stay") return value;
-  return null;
-}
-
-function sanitizePercent(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isInteger(value)) return null;
-  if (value < 0 || value > 100) return null;
-  return value;
+  return value === "exit" || value === "wait" || value === "stay" ? value : null;
 }
 
 function sanitizeAmountDraft(value: unknown): string {
@@ -157,17 +222,9 @@ function sanitizeSavedSimulation(value: unknown): SavedSimulation | null {
   if (!isRecord(value)) return null;
   const optionId = sanitizeOptionId(value.optionId);
   const comfort = sanitizeComfort(value.comfort);
-  const allocationPercent = sanitizePercent(value.allocationPercent);
-  const amount =
-    typeof value.amount === "number" &&
-    Number.isInteger(value.amount) &&
-    value.amount >= 1 &&
-    value.amount <= SIMULATION_AMOUNT_MAX
-      ? value.amount
-      : null;
-  if (!optionId || !comfort || allocationPercent === null || allocationPercent < 1 || amount === null) {
-    return null;
-  }
+  const allocationPercent = integerIn(value.allocationPercent, 1, 100);
+  const amount = integerIn(value.amount, 1, SIMULATION_AMOUNT_MAX);
+  if (!optionId || !comfort || allocationPercent === null || amount === null) return null;
   const firewallSignalIds = Array.isArray(value.firewallSignalIds)
     ? value.firewallSignalIds.filter((id): id is string => typeof id === "string").slice(0, 20)
     : [];
@@ -181,110 +238,126 @@ function sanitizeSavedSimulation(value: unknown): SavedSimulation | null {
   };
 }
 
-export function sanitizePrototypeState(value: unknown): PrototypeState | null {
-  if (!isRecord(value) || value.version !== 1) return null;
-  const personaId = typeof value.personaId === "string" && getPersona(value.personaId)
-    ? value.personaId
-    : value.personaId === null
-      ? null
-      : null;
-  const wizardStep = clampStep(value.wizardStep);
-  const furthestStep = Math.max(wizardStep, clampStep(value.furthestStep));
+/**
+ * Version 1 only held income, essential expenses and savings. Those carry over; everything
+ * new stays blank so it is asked for, never assumed to be zero.
+ */
+function profileFromVersionOne(snapshot: unknown): ProfileDraft {
+  if (!isRecord(snapshot)) return emptyProfileDraft();
   return {
-    version: 1,
-    personaId,
-    snapshot: sanitizeSnapshot(value.snapshot),
+    ...emptyProfileDraft(),
+    monthlyIncome: text(snapshot.monthlyIncome),
+    essentialExpenses: text(snapshot.essentialExpenses),
+    liquidSavings: text(snapshot.liquidSavings),
+  };
+}
+
+export function sanitizeState(value: unknown): AppState | null {
+  if (!isRecord(value) || (value.version !== 1 && value.version !== 2)) return null;
+  const fromOld = value.version === 1;
+  const wizardStep = fromOld ? 0 : (integerIn(value.wizardStep, 0, LAST_WIZARD_STEP) ?? 0);
+  const furthestStep = fromOld ? 0 : (integerIn(value.furthestStep, 0, LAST_WIZARD_STEP) ?? 0);
+  const visited = isRecord(value.visited) ? value.visited : {};
+  return {
+    version: 2,
+    personaId: typeof value.personaId === "string" && getPersona(value.personaId) ? value.personaId : null,
+    profile: fromOld ? profileFromVersionOne(value.snapshot) : sanitizeProfile(value.profile),
     goal: sanitizeGoal(value.goal),
     riskAnswers: sanitizeAnswers(value.riskAnswers),
     wizardStep,
-    furthestStep,
-    simulationReviewed: value.simulationReviewed === true,
-    firewallChoice: sanitizeChoice(value.firewallChoice),
+    furthestStep: Math.max(wizardStep, furthestStep),
+    settings: sanitizeSettings(value.settings),
+    contribution: sanitizeAmountDraft(value.contribution),
+    visited: {
+      plan: visited.plan === true,
+      simulate: visited.simulate === true,
+      protect: visited.protect === true,
+      decide: visited.decide === true,
+    },
+    reviews: sanitizeReviews(value.reviews),
+    goalSaved: sanitizeAmountDraft(value.goalSaved),
+    confidenceBaseline: integerIn(value.confidenceBaseline, 1, 5),
+    confidenceNow: integerIn(value.confidenceNow, 1, 5),
     selectedOptionId: sanitizeOptionId(value.selectedOptionId),
-    confidenceBaseline: sanitizeConfidence(value.confidenceBaseline),
     simulationAmount: sanitizeAmountDraft(value.simulationAmount),
-    allocationPercent: sanitizePercent(value.allocationPercent),
+    allocationPercent: integerIn(value.allocationPercent, 0, 100),
     scenarioComfort: sanitizeComfort(value.scenarioComfort),
     scenarioAcknowledged: value.scenarioAcknowledged === true,
+    firewallChoice: sanitizeChoice(value.firewallChoice),
     savedSimulation: sanitizeSavedSimulation(value.savedSimulation),
-    planViewed: value.planViewed === true,
-    confidenceNow: sanitizeConfidence(value.confidenceNow),
     updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : null,
   };
 }
 
-export function loadPrototypeState(): PrototypeState | null {
+export interface StoreSnapshot {
+  loaded: boolean;
+  /** false when the browser refused to save, so the interface can say so. */
+  persisted: boolean;
+  state: AppState;
+}
+
+const serverSnapshot: StoreSnapshot = { loaded: false, persisted: true, state: emptyState() };
+let clientSnapshot: StoreSnapshot | null = null;
+const listeners = new Set<() => void>();
+
+function emit(): void {
+  for (const listener of listeners) listener();
+}
+
+export function loadState(): AppState | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    return sanitizePrototypeState(JSON.parse(raw) as unknown);
+    return sanitizeState(JSON.parse(raw) as unknown);
   } catch {
     return null;
   }
 }
 
-export function savePrototypeState(state: PrototypeState): void {
-  if (typeof window === "undefined") return;
-  const next: PrototypeState = {
-    ...state,
-    updatedAt: new Date().toISOString(),
-  };
-  clientStoreSnapshot = { loaded: true, state: next };
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-}
-
-export function clearPrototypeState(): void {
-  if (typeof window === "undefined") return;
-  window.localStorage.removeItem(STORAGE_KEY);
-}
-
-export interface PrototypeStoreSnapshot {
-  loaded: boolean;
-  state: PrototypeState;
-}
-
-const serverStoreSnapshot: PrototypeStoreSnapshot = {
-  loaded: false,
-  state: emptyPrototypeState(),
-};
-
-let clientStoreSnapshot: PrototypeStoreSnapshot = {
-  loaded: true,
-  state: serverStoreSnapshot.state,
-};
-let hasReadStorage = false;
-const storeListeners = new Set<() => void>();
-
-function emitPrototypeStore(): void {
-  for (const listener of storeListeners) listener();
-}
-
-export function subscribePrototypeStore(listener: () => void): () => void {
-  storeListeners.add(listener);
+export function subscribeStore(listener: () => void): () => void {
+  listeners.add(listener);
   return () => {
-    storeListeners.delete(listener);
+    listeners.delete(listener);
   };
 }
 
-export function getPrototypeServerSnapshot(): PrototypeStoreSnapshot {
-  return serverStoreSnapshot;
+export function getServerSnapshot(): StoreSnapshot {
+  return serverSnapshot;
 }
 
-export function getPrototypeClientSnapshot(): PrototypeStoreSnapshot {
-  if (!hasReadStorage && typeof window !== "undefined") {
-    hasReadStorage = true;
-    clientStoreSnapshot = {
-      loaded: true,
-      state: loadPrototypeState() ?? emptyPrototypeState(),
-    };
+export function getClientSnapshot(): StoreSnapshot {
+  if (!clientSnapshot) {
+    clientSnapshot = { loaded: true, persisted: true, state: loadState() ?? emptyState() };
   }
-  return clientStoreSnapshot;
+  return clientSnapshot;
 }
 
-export function resetPrototypeStore(): void {
-  clientStoreSnapshot = { loaded: true, state: emptyPrototypeState() };
-  clearPrototypeState();
-  clearPrototypeEvents();
-  emitPrototypeStore();
+/** The single way to change saved answers. Every screen re-reads from the result. */
+export function updateState(change: (state: AppState) => AppState): void {
+  if (typeof window === "undefined") return;
+  const current = getClientSnapshot().state;
+  const changed = change(current);
+  if (changed === current) return;
+  const next: AppState = { ...changed, updatedAt: new Date().toISOString() };
+  let persisted = true;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    persisted = false;
+  }
+  clientSnapshot = { loaded: true, persisted, state: next };
+  emit();
+}
+
+export function resetStore(): void {
+  if (typeof window === "undefined") return;
+  clientSnapshot = { loaded: true, persisted: true, state: emptyState() };
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+    clearPrototypeEvents();
+  } catch {
+    // Storage is unavailable; the in-memory state is already clear.
+  }
+  emit();
 }

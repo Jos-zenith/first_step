@@ -3,9 +3,9 @@ import { ProgressView } from "@/components/ProgressView";
 
 export const metadata: Metadata = {
   title: "Progress",
-  description: "See which parts of the educational journey are saved in this browser.",
+  description: "Monthly reviews, emergency fund and goal progress, saved in this browser.",
 };
 
-export default function ProgressPage() {
+export default function Page() {
   return <ProgressView />;
 }

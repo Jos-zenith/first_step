@@ -2,7 +2,11 @@
 
 import { useId, useState, type ReactNode } from "react";
 
-export type ExplainLabel = "Why am I seeing this?" | "What does this mean?" | "What could go wrong?";
+export type ExplainLabel =
+  | "Why am I seeing this?"
+  | "What does this mean?"
+  | "What could go wrong?"
+  | "Why do we ask?";
 
 export function ExplainToggle({ label, children }: { label: ExplainLabel; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -11,7 +15,7 @@ export function ExplainToggle({ label, children }: { label: ExplainLabel; childr
   return (
     <div className="explain">
       <button
-        className="btn btn-ghost"
+        className="btn btn-quiet"
         type="button"
         aria-expanded={open}
         aria-controls={panelId}

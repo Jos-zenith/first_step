@@ -12,15 +12,6 @@ export const riskQuestions: RiskQuestion[] = [
     ],
   },
   {
-    id: "need-money",
-    prompt: "When might you need this money?",
-    options: [
-      { id: "within-year", label: "Within a year", score: 0 },
-      { id: "one-to-three", label: "In 1–3 years", score: 1 },
-      { id: "later", label: "In more than 3 years", score: 2 },
-    ],
-  },
-  {
     id: "familiarity",
     prompt: "How familiar are you with market fluctuations?",
     help: "Market fluctuations mean prices can move up and down.",
@@ -41,4 +32,4 @@ export const riskQuestions: RiskQuestion[] = [
   },
 ];
 
-export const RISK_BAND_RULE = "0–2 is Low, 3–5 is Moderate, and 6–8 is High.";
+export const RISK_BAND_RULE = "0–1 is Low, 2–4 is Moderate, and 5–6 is High.";

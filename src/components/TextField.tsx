@@ -1,23 +1,25 @@
 type TextFieldProps = {
   id: string;
   label: string;
-  className?: string;
   value: string;
   onChange: (value: string) => void;
   hint?: string;
   error?: string;
   prefix?: string;
+  suffix?: string;
+  inputMode?: "numeric" | "decimal" | "text";
 };
 
 export function TextField({
   id,
   label,
-  className,
   value,
   onChange,
   hint,
   error,
   prefix,
+  suffix,
+  inputMode = "numeric",
 }: TextFieldProps) {
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
@@ -28,8 +30,9 @@ export function TextField({
       id={id}
       name={id}
       type="text"
-      inputMode="numeric"
+      inputMode={inputMode}
       autoComplete="off"
+      enterKeyHint="next"
       value={value}
       aria-invalid={error ? true : undefined}
       aria-describedby={describedBy || undefined}
@@ -38,17 +41,22 @@ export function TextField({
   );
 
   return (
-    <div className={className ? `field ${className}` : "field"}>
+    <div className="field">
       <label htmlFor={id}>{label}</label>
       {hint ? (
         <p className="hint" id={hintId}>
           {hint}
         </p>
       ) : null}
-      {prefix ? (
+      {prefix || suffix ? (
         <div className="money-input">
-          <span aria-hidden="true">{prefix}</span>
+          {prefix ? (
+            <span className="affix" aria-hidden="true">
+              {prefix}
+            </span>
+          ) : null}
           {input}
+          {suffix ? <span className="affix">{suffix}</span> : null}
         </div>
       ) : (
         input

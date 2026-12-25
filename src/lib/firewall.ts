@@ -1,4 +1,6 @@
 import { getInvestmentOption, investmentOptions } from "@/data/investmentOptions";
+import type { Outcome } from "@/engine/types";
+import { formatRupees } from "@/lib/money";
 import type {
   AllocationChoice,
   FirewallSignal,
@@ -17,10 +19,18 @@ export const FIREWALL_THRESHOLDS = {
 
 export interface FirewallInput {
   allocations: AllocationChoice[];
-  riskLevel: RiskLevel;
-  horizon: TimeHorizon;
+  /** null when the comfort questions were not answered; that check is then skipped. */
+  riskLevel: RiskLevel | null;
+  /** null when no goal is saved; the horizon check is then skipped. */
+  horizon: TimeHorizon | null;
   emergencyCoverageMonths: number | null;
   essentialExpenses: number;
+  /** When given, a choice is also checked against the readiness result. */
+  readiness?: {
+    outcome: Outcome;
+    investableMonthly: number;
+    amount: number;
+  };
 }
 
 function activeAllocations(allocations: AllocationChoice[]): AllocationChoice[] {
@@ -124,6 +134,31 @@ export function evaluateFirewall(
       possibleAdjustment:
         "You could direct more of this illustration toward the buffer, or keep the higher-volatility share at 25% or below.",
     });
+  }
+
+  const readiness = input.readiness;
+  if (readiness && chosen.length > 0) {
+    if (readiness.outcome !== "ready-to-explore") {
+      signals.push({
+        id: "not-ready",
+        severity: "strong",
+        title: "Your assessment says not to invest yet",
+        reason: "The readiness result from your numbers has items to deal with first.",
+        explanation:
+          "This screen is practice. With real money, the items in your assessment come before any option here.",
+        possibleAdjustment: "Read the reasons and next steps on the Decide page.",
+      });
+    } else if (readiness.amount > readiness.investableMonthly) {
+      signals.push({
+        id: "above-affordable",
+        severity: "caution",
+        title: "More than your monthly room supports",
+        reason: `The amount is above the ${formatRupees(readiness.investableMonthly)} upper limit from your cash flow.`,
+        explanation:
+          "Going past that limit would use money set aside for expenses, the safety margin or your emergency fund.",
+        possibleAdjustment: `You could illustrate ${formatRupees(readiness.investableMonthly)} or less.`,
+      });
+    }
   }
 
   return signals;

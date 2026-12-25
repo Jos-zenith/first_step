@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { SimulateView } from "@/components/SimulateView";
 
 export const metadata: Metadata = {
-  title: "Risk in rupees",
-  description: "Mathematical rupee scenarios for a fictional option. Not a market forecast.",
+  title: "Simulate",
+  description: "Hypothetical shocks to your income, costs and investments, in rupees.",
 };
 
-export default function SimulatePage() {
+export default function Page() {
   return <SimulateView />;
 }

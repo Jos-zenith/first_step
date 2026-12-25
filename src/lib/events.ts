@@ -6,6 +6,8 @@ export const PROTOTYPE_EVENTS = [
   "goal_completed",
   "risk_completed",
   "plan_viewed",
+  "assessment_viewed",
+  "review_recorded",
   "simulation_started",
   "firewall_triggered",
   "simulation_saved",

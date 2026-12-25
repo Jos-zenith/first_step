@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { PlanView } from "@/components/PlanView";
 
 export const metadata: Metadata = {
-  title: "Your starter plan",
-  description: "An educational illustration of a monthly surplus, a buffer, and fictional options.",
+  title: "Plan",
+  description: "Where your money goes each month, and what is free to invest.",
 };
 
-export default function PlanPage() {
+export default function Page() {
   return <PlanView />;
 }
